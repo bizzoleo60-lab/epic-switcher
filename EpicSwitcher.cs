@@ -19,7 +19,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Epic Switcher")]
 [assembly: System.Reflection.AssemblyProduct("Epic Switcher")]
-[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.0.1.0")]
 
 namespace EpicSwitcher
 {
@@ -2147,7 +2147,7 @@ namespace EpicSwitcher
                     g.FillPath(b, path);
             }
             using (var b = new SolidBrush(UI.Muted))
-                g.DrawString("Epic Switcher", UI.F(9.5f, false), b, x + s + UI.Sf(9), y - UI.Sf(1));
+                g.DrawString("Epic Switcher  \u00B7  v" + Application.ProductVersion, UI.F(9.5f, false), b, x + s + UI.Sf(9), y - UI.Sf(1));
         }
 
         void PaintHeader(object sender, PaintEventArgs e)
