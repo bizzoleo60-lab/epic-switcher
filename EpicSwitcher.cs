@@ -19,7 +19,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Epic Switcher")]
 [assembly: System.Reflection.AssemblyProduct("Epic Switcher")]
-[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.1.1.0")]
 
 namespace EpicSwitcher
 {
@@ -2358,7 +2358,8 @@ namespace EpicSwitcher
                 wc.Encoding = Encoding.UTF8;
                 wc.Headers[HttpRequestHeader.UserAgent] = "EpicSwitcher";
                 wc.Headers[HttpRequestHeader.Accept] = "application/vnd.github.raw";
-                wc.Headers[HttpRequestHeader.Authorization] = "Bearer " + token;
+                if (!string.IsNullOrEmpty(token))
+                    wc.Headers[HttpRequestHeader.Authorization] = "Bearer " + token;
                 return wc.DownloadString("https://api.github.com/repos/" + Repo + "/contents/" + Uri.EscapeDataString(path) + "?ref=main");
             }
         }
@@ -2373,9 +2374,8 @@ namespace EpicSwitcher
 
         string RemoteUpdateWork()
         {
-            if (!File.Exists(TokenFile)) return "notoken";
-            string token = File.ReadAllText(TokenFile).Trim();
-            if (token.Length == 0) return "notoken";
+            string token = "";
+            try { if (File.Exists(TokenFile)) token = File.ReadAllText(TokenFile).Trim(); } catch { }
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;   // TLS 1.2
 
             string remote = Fetch("version.txt", token).Trim();
