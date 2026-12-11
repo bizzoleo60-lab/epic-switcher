@@ -19,7 +19,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Epic Switcher")]
 [assembly: System.Reflection.AssemblyProduct("Epic Switcher")]
-[assembly: System.Reflection.AssemblyVersion("3.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
 
 namespace EpicSwitcher
 {
@@ -459,12 +459,12 @@ namespace EpicSwitcher
                     }
                 }
                 catch { }
-                if (ids.Count == 0) { Thread.Sleep(400); return true; }
+                if (ids.Count == 0) { if (i > 0) Thread.Sleep(120); return true; }
                 foreach (int id in ids)
                 {
                     try { using (var p = Process.GetProcessById(id)) p.Kill(); } catch { }
                 }
-                Thread.Sleep(500);
+                Thread.Sleep(200);
             }
             return false;
         }
@@ -601,6 +601,45 @@ namespace EpicSwitcher
             }
         }
 
+        static bool FileEqual(string a, string b)
+        {
+            var fa = new FileInfo(a); var fb = new FileInfo(b);
+            return fb.Exists && fa.Length == fb.Length && fa.LastWriteTimeUtc == fb.LastWriteTimeUtc;
+        }
+
+        // Rende dst identico a src scrivendo SOLO i file diversi (copia veloce).
+        static void Mirror(string src, string dst)
+        {
+            if (File.Exists(src))
+            {
+                if (Directory.Exists(dst)) DeleteAny(dst);
+                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                if (!FileEqual(src, dst)) File.Copy(src, dst, true);
+                return;
+            }
+            if (!Directory.Exists(src)) { if (Directory.Exists(dst) || File.Exists(dst)) DeleteAny(dst); return; }
+            if (File.Exists(dst)) DeleteAny(dst);
+            Directory.CreateDirectory(dst);
+
+            var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in Directory.GetFiles(src))
+            {
+                string name = Path.GetFileName(f);
+                keep.Add(name);
+                string d = Path.Combine(dst, name);
+                if (!FileEqual(f, d)) { try { File.Copy(f, d, true); } catch (IOException) { } }
+            }
+            foreach (var f in Directory.GetFiles(dst))
+                if (!keep.Contains(Path.GetFileName(f)))
+                    try { File.SetAttributes(f, FileAttributes.Normal); File.Delete(f); } catch { }
+
+            var keepD = new HashSet<string>(Directory.GetDirectories(src).Select(Path.GetFileName), StringComparer.OrdinalIgnoreCase);
+            foreach (var d in Directory.GetDirectories(dst))
+                if (!keepD.Contains(Path.GetFileName(d))) DeleteAny(d);
+            foreach (var d in Directory.GetDirectories(src))
+                Mirror(d, Path.Combine(dst, Path.GetFileName(d)));
+        }
+
         static void DeleteAny(string p)
         {
             if (Directory.Exists(p))
@@ -658,12 +697,8 @@ namespace EpicSwitcher
         public void Restore(string name)
         {
             string acc = Path.Combine(AccDir, name);
-            Clear();
             foreach (var rel in Items)
-            {
-                string src = Path.Combine(acc, rel);
-                if (Directory.Exists(src) || File.Exists(src)) CopyAny(src, Path.Combine(DataDir, rel));
-            }
+                Mirror(Path.Combine(acc, rel), Path.Combine(DataDir, rel));
             string idFile = Path.Combine(acc, "_accountid.txt");
             if (Mode == "legacy" && File.Exists(idFile))
             {
@@ -680,10 +715,15 @@ namespace EpicSwitcher
         public void SaveActiveIfAny()
         {
             string a = Active;
-            if (!string.IsNullOrEmpty(a) && Exists(a))
+            if (string.IsNullOrEmpty(a) || !Exists(a)) return;
+            try
             {
-                try { Save(a); } catch { }
+                string dest = Path.Combine(AccDir, a);
+                foreach (var rel in Items)
+                    Mirror(Path.Combine(DataDir, rel), Path.Combine(dest, rel));
+                File.WriteAllText(Path.Combine(dest, "_saved.txt"), Mode + " " + DateTime.Now.ToString("s"));
             }
+            catch { }
         }
 
         public void Rename(string oldName, string newName)
@@ -2617,12 +2657,22 @@ namespace EpicSwitcher
                 throw new Exception("Il gioco o l'anti-cheat non si sono ancora chiusi del tutto. Aspetta qualche secondo e riprova.");
         }
 
+        void HighlightActive(string name)
+        {
+            foreach (Control c in grid.Controls)
+            {
+                var card = c as AccountCard;
+                if (card != null && !card.IsAdd) { card.IsActive = card.Account == name; card.Invalidate(); }
+            }
+        }
+
         void DoSwitch(string name)
         {
             if (busy || string.IsNullOrEmpty(name)) return;
             bool games = AskCloseGames();
             if (!games && gamesDeclined) return;
             bool hasExe = EnsureLauncher();
+            HighlightActive(name);
             RunBusy("Passo a " + name + "...", () =>
             {
                 if (games) StopGamesOrThrow();
