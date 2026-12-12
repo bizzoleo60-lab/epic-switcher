@@ -19,7 +19,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Epic Switcher")]
 [assembly: System.Reflection.AssemblyProduct("Epic Switcher")]
-[assembly: System.Reflection.AssemblyVersion("3.1.1.0")]
+[assembly: System.Reflection.AssemblyVersion("3.1.2.0")]
 
 namespace EpicSwitcher
 {
@@ -459,12 +459,12 @@ namespace EpicSwitcher
                     }
                 }
                 catch { }
-                if (ids.Count == 0) { if (i > 0) Thread.Sleep(120); return true; }
+                if (ids.Count == 0) { Thread.Sleep(i > 0 ? 700 : 250); return true; }
                 foreach (int id in ids)
                 {
                     try { using (var p = Process.GetProcessById(id)) p.Kill(); } catch { }
                 }
-                Thread.Sleep(200);
+                Thread.Sleep(400);
             }
             return false;
         }
@@ -601,6 +601,23 @@ namespace EpicSwitcher
             }
         }
 
+        // Dopo che il launcher si chiude, Windows puo' tenere bloccati i suoi file
+        // per qualche istante: riprova invece di arrendersi in silenzio.
+        static void CopyRetry(string src, string dst)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { File.Copy(src, dst, true); return; }
+                catch (IOException) { if (i >= 20) throw; Thread.Sleep(150); }
+                catch (UnauthorizedAccessException)
+                {
+                    if (i >= 20) throw;
+                    try { File.SetAttributes(dst, FileAttributes.Normal); } catch { }
+                    Thread.Sleep(150);
+                }
+            }
+        }
+
         static bool FileEqual(string a, string b)
         {
             var fa = new FileInfo(a); var fb = new FileInfo(b);
@@ -614,7 +631,7 @@ namespace EpicSwitcher
             {
                 if (Directory.Exists(dst)) DeleteAny(dst);
                 Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                if (!FileEqual(src, dst)) File.Copy(src, dst, true);
+                if (!FileEqual(src, dst)) CopyRetry(src, dst);
                 return;
             }
             if (!Directory.Exists(src)) { if (Directory.Exists(dst) || File.Exists(dst)) DeleteAny(dst); return; }
@@ -627,7 +644,7 @@ namespace EpicSwitcher
                 string name = Path.GetFileName(f);
                 keep.Add(name);
                 string d = Path.Combine(dst, name);
-                if (!FileEqual(f, d)) { try { File.Copy(f, d, true); } catch (IOException) { } }
+                if (!FileEqual(f, d)) CopyRetry(f, d);
             }
             foreach (var f in Directory.GetFiles(dst))
                 if (!keep.Contains(Path.GetFileName(f)))
