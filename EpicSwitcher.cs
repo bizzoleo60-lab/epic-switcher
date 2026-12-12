@@ -19,7 +19,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Epic Switcher")]
 [assembly: System.Reflection.AssemblyProduct("Epic Switcher")]
-[assembly: System.Reflection.AssemblyVersion("3.1.2.0")]
+[assembly: System.Reflection.AssemblyVersion("3.1.3.0")]
 
 namespace EpicSwitcher
 {
@@ -358,6 +358,33 @@ namespace EpicSwitcher
 
         public string ModeLabel { get { return Mode == "new" ? "Nuovo launcher" : "Launcher legacy"; } }
 
+        // --- diagnostica: registro di cosa fa lo switch (solo nomi e dimensioni) ---
+        public static string LogPath { get { return Path.Combine(Application.StartupPath, "switch-log.txt"); } }
+        public static void Log(string line)
+        {
+            try { File.AppendAllText(LogPath, DateTime.Now.ToString("HH:mm:ss") + "  " + line + Environment.NewLine); } catch { }
+        }
+        static string Measure(string full, string label)
+        {
+            try
+            {
+                if (File.Exists(full)) return label + "=1f/" + new FileInfo(full).Length + "B";
+                if (!Directory.Exists(full)) return label + "=MANCANTE";
+                long n = 0, b = 0;
+                foreach (var f in Directory.GetFiles(full, "*", SearchOption.AllDirectories)) { n++; b += new FileInfo(f).Length; }
+                return label + "=" + n + "f/" + b + "B";
+            }
+            catch (Exception ex) { return label + "=ERR:" + ex.GetType().Name; }
+        }
+        public void LogState(string tag, string storedName)
+        {
+            var sb = new System.Text.StringBuilder(tag + "  ");
+            foreach (var rel in Items) sb.Append("[live " + Measure(Path.Combine(DataDir, rel), rel) + "] ");
+            if (storedName != null)
+                foreach (var rel in Items) sb.Append("[salv " + Measure(Path.Combine(AccDir, storedName, rel), rel) + "] ");
+            Log(sb.ToString());
+        }
+
         public string Active
         {
             get { try { return File.Exists(ActiveFile) ? File.ReadAllText(ActiveFile).Trim() : ""; } catch { return ""; } }
@@ -433,6 +460,7 @@ namespace EpicSwitcher
 
         public bool StopEpic()
         {
+            Log("StopEpic: Mode=" + Mode + "  DataDir=" + DataDir);
             var dirs = new List<string> { LauncherDir };
             if (!string.IsNullOrEmpty(LauncherExe)) dirs.Add(Path.GetDirectoryName(LauncherExe));
             for (int i = 0; i < 30; i++)
@@ -459,13 +487,15 @@ namespace EpicSwitcher
                     }
                 }
                 catch { }
-                if (ids.Count == 0) { Thread.Sleep(i > 0 ? 700 : 250); return true; }
+                if (ids.Count == 0) { Log("StopEpic: nessun processo (giro " + i + ")"); Thread.Sleep(i > 0 ? 700 : 250); return true; }
+                Log("StopEpic: chiudo " + ids.Count + " processi (giro " + i + ")");
                 foreach (int id in ids)
                 {
                     try { using (var p = Process.GetProcessById(id)) p.Kill(); } catch { }
                 }
                 Thread.Sleep(400);
             }
+            Log("StopEpic: FALLITO, processi ancora attivi");
             return false;
         }
 
@@ -714,8 +744,13 @@ namespace EpicSwitcher
         public void Restore(string name)
         {
             string acc = Path.Combine(AccDir, name);
+            LogState("Restore PRIMA (-> " + name + ")", name);
             foreach (var rel in Items)
-                Mirror(Path.Combine(acc, rel), Path.Combine(DataDir, rel));
+            {
+                try { Mirror(Path.Combine(acc, rel), Path.Combine(DataDir, rel)); }
+                catch (Exception ex) { Log("Restore ERRORE su " + rel + ": " + ex.GetType().Name + " " + ex.Message); throw; }
+            }
+            LogState("Restore DOPO (-> " + name + ")", null);
             string idFile = Path.Combine(acc, "_accountid.txt");
             if (Mode == "legacy" && File.Exists(idFile))
             {
@@ -736,6 +771,7 @@ namespace EpicSwitcher
             try
             {
                 string dest = Path.Combine(AccDir, a);
+                Log("SaveActiveIfAny: aggiorno la copia di '" + a + "'");
                 foreach (var rel in Items)
                     Mirror(Path.Combine(DataDir, rel), Path.Combine(dest, rel));
                 File.WriteAllText(Path.Combine(dest, "_saved.txt"), Mode + " " + DateTime.Now.ToString("s"));
@@ -2692,12 +2728,14 @@ namespace EpicSwitcher
             HighlightActive(name);
             RunBusy("Passo a " + name + "...", () =>
             {
+                Core.Log("===== SWITCH richiesto -> '" + name + "'  (attivo prima: '" + core.Active + "') =====");
                 if (games) StopGamesOrThrow();
                 StopOrThrow();
                 if (core.Active != name) core.SaveActiveIfAny();
                 core.Restore(name);
                 core.Active = name;
                 if (hasExe) core.StartLauncher();
+                Core.Log("===== SWITCH completato -> '" + name + "' =====");
             }, hasExe ? "Ora sei su " + name : "Account " + name + " pronto: apri il launcher a mano");
         }
 
