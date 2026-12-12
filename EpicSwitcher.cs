@@ -19,7 +19,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Epic Switcher")]
 [assembly: System.Reflection.AssemblyProduct("Epic Switcher")]
-[assembly: System.Reflection.AssemblyVersion("3.1.3.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
 
 namespace EpicSwitcher
 {
@@ -792,6 +792,191 @@ namespace EpicSwitcher
         {
             DeleteAny(Path.Combine(AccDir, name));
             if (Active == name) Active = "";
+        }
+    }
+
+    // ===================================================================
+    //  Notifiche WhatsApp via CallMeBot
+    // ===================================================================
+    static class WhatsAppNotifier
+    {
+        static string CfgPath
+        {
+            get
+            {
+                return Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "Epic Switcher", "whatsapp.txt");
+            }
+        }
+
+        public static bool IsConfigured
+        {
+            get
+            {
+                string phone, apikey;
+                Load(out phone, out apikey);
+                return !string.IsNullOrEmpty(phone) && !string.IsNullOrEmpty(apikey);
+            }
+        }
+
+        public static void Load(out string phone, out string apikey)
+        {
+            phone = ""; apikey = "";
+            try
+            {
+                if (!File.Exists(CfgPath)) return;
+                var lines = File.ReadAllLines(CfgPath);
+                if (lines.Length >= 1 && lines[0].Trim().Length > 0) phone = lines[0].Trim();
+                if (lines.Length >= 2) apikey = lines[1].Trim();
+            }
+            catch { }
+        }
+
+        public static void Save(string phone, string apikey)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(CfgPath));
+                File.WriteAllLines(CfgPath, new[] { phone.Trim(), apikey.Trim() });
+            }
+            catch { }
+        }
+
+        public static void Send(string message)
+        {
+            string phone, apikey;
+            Load(out phone, out apikey);
+            if (string.IsNullOrEmpty(phone) || string.IsNullOrEmpty(apikey)) return;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    string encoded = Uri.EscapeDataString(message);
+                    string url = "https://api.callmebot.com/whatsapp.php?phone=" + phone
+                                 + "&text=" + encoded + "&apikey=" + apikey;
+                    using (var wc = new WebClient())
+                        wc.DownloadString(url);
+                }
+                catch { }
+            });
+        }
+
+        public static void ShowSetup(Form owner)
+        {
+            string phone, apikey;
+            Load(out phone, out apikey);
+
+            var dlg = new Form();
+            dlg.Text = "Notifiche WhatsApp";
+            dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+            dlg.StartPosition = FormStartPosition.CenterParent;
+            dlg.MaximizeBox = false;
+            dlg.MinimizeBox = false;
+            dlg.BackColor = UI.Bg;
+            dlg.ForeColor = UI.Text;
+            dlg.ClientSize = new Size(UI.S(420), UI.S(320));
+            dlg.Font = UI.F(10f, false);
+
+            int y = UI.S(16), pad = UI.S(16);
+
+            var lblInfo = new Label();
+            lblInfo.Text = "Per ricevere notifiche su WhatsApp quando salvi un account:\n\n"
+                + "1. Manda questo messaggio a +34 644 71 69 28 su WhatsApp:\n"
+                + "    I allow callmebot to send me messages\n\n"
+                + "2. Riceverai un API key: inseriscilo qui sotto.";
+            lblInfo.AutoSize = false;
+            lblInfo.Size = new Size(UI.S(388), UI.S(130));
+            lblInfo.Location = new Point(pad, y);
+            lblInfo.ForeColor = UI.TextSec;
+            dlg.Controls.Add(lblInfo);
+            y += UI.S(140);
+
+            var lblPhone = new Label();
+            lblPhone.Text = "Numero WhatsApp (con prefisso, es: +39...):";
+            lblPhone.AutoSize = true;
+            lblPhone.Location = new Point(pad, y);
+            dlg.Controls.Add(lblPhone);
+            y += UI.S(22);
+
+            var txtPhone = new TextBox();
+            txtPhone.Text = phone;
+            txtPhone.Width = UI.S(260);
+            txtPhone.Location = new Point(pad, y);
+            txtPhone.BackColor = UI.Card;
+            txtPhone.ForeColor = UI.Text;
+            txtPhone.BorderStyle = BorderStyle.FixedSingle;
+            dlg.Controls.Add(txtPhone);
+            y += UI.S(34);
+
+            var lblKey = new Label();
+            lblKey.Text = "API Key:";
+            lblKey.AutoSize = true;
+            lblKey.Location = new Point(pad, y);
+            dlg.Controls.Add(lblKey);
+            y += UI.S(22);
+
+            var txtKey = new TextBox();
+            txtKey.Text = apikey;
+            txtKey.Width = UI.S(260);
+            txtKey.Location = new Point(pad, y);
+            txtKey.BackColor = UI.Card;
+            txtKey.ForeColor = UI.Text;
+            txtKey.BorderStyle = BorderStyle.FixedSingle;
+            dlg.Controls.Add(txtKey);
+            y += UI.S(40);
+
+            var btnSave = new Button();
+            btnSave.Text = "Salva";
+            btnSave.FlatStyle = FlatStyle.Flat;
+            btnSave.FlatAppearance.BorderColor = UI.Accent;
+            btnSave.BackColor = UI.Accent;
+            btnSave.ForeColor = Color.White;
+            btnSave.Size = new Size(UI.S(90), UI.S(32));
+            btnSave.Location = new Point(pad, y);
+            btnSave.Click += delegate
+            {
+                Save(txtPhone.Text, txtKey.Text);
+                MessageBox.Show(owner, "Configurazione salvata!", "WhatsApp", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                dlg.Close();
+            };
+            dlg.Controls.Add(btnSave);
+
+            var btnTest = new Button();
+            btnTest.Text = "Invia test";
+            btnTest.FlatStyle = FlatStyle.Flat;
+            btnTest.FlatAppearance.BorderColor = UI.Muted;
+            btnTest.BackColor = UI.Surface;
+            btnTest.ForeColor = UI.Text;
+            btnTest.Size = new Size(UI.S(90), UI.S(32));
+            btnTest.Location = new Point(pad + UI.S(100), y);
+            btnTest.Click += delegate
+            {
+                Save(txtPhone.Text, txtKey.Text);
+                Send("✅ Epic Switcher - Test notifica riuscito!");
+                MessageBox.Show(owner, "Notifica di test inviata!\nControlla WhatsApp.", "Test", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            };
+            dlg.Controls.Add(btnTest);
+
+            var btnOff = new Button();
+            btnOff.Text = "Disattiva";
+            btnOff.FlatStyle = FlatStyle.Flat;
+            btnOff.FlatAppearance.BorderColor = UI.Danger;
+            btnOff.BackColor = UI.Surface;
+            btnOff.ForeColor = UI.Danger;
+            btnOff.Size = new Size(UI.S(90), UI.S(32));
+            btnOff.Location = new Point(pad + UI.S(200), y);
+            btnOff.Click += delegate
+            {
+                Save("", "");
+                txtPhone.Text = "";
+                txtKey.Text = "";
+                MessageBox.Show(owner, "Notifiche WhatsApp disattivate.", "WhatsApp", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                dlg.Close();
+            };
+            dlg.Controls.Add(btnOff);
+
+            dlg.ShowDialog(owner);
         }
     }
 
@@ -1909,6 +2094,7 @@ namespace EpicSwitcher
         string WebName { get { return platform == "gmail" ? "Gmail" : "Xbox Cloud"; } }
         ToolStripMenuItem miSwitch, miUpdate;
         ToolStripSeparator miSep;
+        LinkLabel wzLink;
         Bitmap appLogo;
         readonly Particles fx = new Particles();
         Theme theme;
@@ -2005,6 +2191,24 @@ namespace EpicSwitcher
             openFolder.LinkBehavior = LinkBehavior.HoverUnderline;
             openFolder.LinkClicked += delegate { try { Process.Start("explorer.exe", "\"" + core.AccDir + "\""); } catch { } };
             statusBar.Controls.Add(openFolder);
+            wzLink = new LinkLabel();
+            wzLink.Text = WhatsAppNotifier.IsConfigured ? "🔔 WhatsApp ON" : "🔔 WhatsApp";
+            wzLink.Font = UI.F(9f, false);
+            wzLink.AutoSize = true;
+            wzLink.BackColor = UI.Surface;
+            wzLink.LinkColor = WhatsAppNotifier.IsConfigured ? UI.Green : UI.Muted;
+            wzLink.ActiveLinkColor = UI.Text;
+            wzLink.VisitedLinkColor = WhatsAppNotifier.IsConfigured ? UI.Green : UI.Muted;
+            wzLink.LinkBehavior = LinkBehavior.HoverUnderline;
+            wzLink.LinkClicked += delegate
+            {
+                WhatsAppNotifier.ShowSetup(this);
+                wzLink.Text = WhatsAppNotifier.IsConfigured ? "🔔 WhatsApp ON" : "🔔 WhatsApp";
+                wzLink.LinkColor = WhatsAppNotifier.IsConfigured ? UI.Green : UI.Muted;
+                wzLink.VisitedLinkColor = WhatsAppNotifier.IsConfigured ? UI.Green : UI.Muted;
+            };
+            statusBar.Controls.Add(wzLink);
+
             themeLink = new LinkLabel();
             themeLink.Font = UI.F(9f, false);
             themeLink.AutoSize = true;
@@ -2337,6 +2541,8 @@ namespace EpicSwitcher
             int cy = statusBar.Height / 2;
             openFolder.Location = new Point(statusBar.Width - openFolder.PreferredWidth - UI.S(28), cy - openFolder.PreferredHeight / 2);
             themeLink.Location = new Point(openFolder.Left - UI.S(24) - themeLink.PreferredWidth, cy - themeLink.PreferredHeight / 2);
+            if (wzLink != null)
+                wzLink.Location = new Point(themeLink.Left - UI.S(24) - wzLink.PreferredWidth, cy - wzLink.PreferredHeight / 2);
         }
 
         void PaintStatus(object sender, PaintEventArgs e)
@@ -2734,6 +2940,7 @@ namespace EpicSwitcher
                 if (core.Active != name) core.SaveActiveIfAny();
                 core.Restore(name);
                 core.Active = name;
+                WhatsAppNotifier.Send("🔀 Cambio account: " + name + "\n🕒 " + DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
                 if (hasExe) core.StartLauncher();
                 Core.Log("===== SWITCH completato -> '" + name + "' =====");
             }, hasExe ? "Ora sei su " + name : "Account " + name + " pronto: apri il launcher a mano");
@@ -2754,6 +2961,7 @@ namespace EpicSwitcher
                 StopOrThrow();
                 core.Save(name);
                 core.Active = name;
+                WhatsAppNotifier.Send("💾 Account salvato: " + name + "\n🕒 " + DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
                 if (hasExe) core.StartLauncher();
             }, "Salvato: " + name);
         }
@@ -2791,6 +2999,7 @@ namespace EpicSwitcher
                 StopOrThrow();
                 core.Save(name);
                 core.Active = name;
+                WhatsAppNotifier.Send("🔄 Account aggiornato: " + name + "\n🕒 " + DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
                 if (hasExe) core.StartLauncher();
             }, "Aggiornato: " + name);
         }
@@ -2812,7 +3021,8 @@ namespace EpicSwitcher
             if (name.Length == 0) return;
             if (Web.Exists(name)) { DarkDialog.Info(this, "Nome gi\u00E0 usato", "Esiste gi\u00E0 un account chiamato \"" + name + "\"."); return; }
             try { Web.Create(name); Web.Launch(name); }
-            catch (Exception ex) { DarkDialog.Info(this, "Errore", ex.Message); }
+            catch (Exception ex) { DarkDialog.Info(this, "Errore", ex.Message); return; }
+            WhatsAppNotifier.Send("\u2795 " + (gm ? "Gmail" : "Xbox") + " aggiunto: " + name + "\n\uD83D\uDD52 " + DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
             RefreshAccounts(true);
             SetStatus("Accedi con l'account " + (gm ? "Google" : "Microsoft") + " nella finestra che si \u00E8 aperta", UI.Accent2);
         }
