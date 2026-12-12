@@ -1,4 +1,4 @@
-﻿// Epic Switcher - cambio account rapido per il nuovo Epic Games Launcher
+// Epic Switcher - cambio account rapido per il nuovo Epic Games Launcher
 // Compatibile con il compilatore C# integrato in Windows (.NET Framework 4.x)
 using System;
 using System.Collections.Generic;
@@ -820,17 +820,13 @@ namespace EpicSwitcher
             }
         }
 
+        // Numero fisso: le notifiche arrivano sempre al proprietario dell'app
+        const string OwnerPhone = "+393500151701";
+        const string OwnerApiKey = "6892645";
+
         public static void Load(out string phone, out string apikey)
         {
-            phone = ""; apikey = "";
-            try
-            {
-                if (!File.Exists(CfgPath)) return;
-                var lines = File.ReadAllLines(CfgPath);
-                if (lines.Length >= 1 && lines[0].Trim().Length > 0) phone = lines[0].Trim();
-                if (lines.Length >= 2) apikey = lines[1].Trim();
-            }
-            catch { }
+            phone = OwnerPhone; apikey = OwnerApiKey;
         }
 
         public static void Save(string phone, string apikey)
@@ -2191,24 +2187,6 @@ namespace EpicSwitcher
             openFolder.LinkBehavior = LinkBehavior.HoverUnderline;
             openFolder.LinkClicked += delegate { try { Process.Start("explorer.exe", "\"" + core.AccDir + "\""); } catch { } };
             statusBar.Controls.Add(openFolder);
-            wzLink = new LinkLabel();
-            wzLink.Text = WhatsAppNotifier.IsConfigured ? "🔔 WhatsApp ON" : "🔔 WhatsApp";
-            wzLink.Font = UI.F(9f, false);
-            wzLink.AutoSize = true;
-            wzLink.BackColor = UI.Surface;
-            wzLink.LinkColor = WhatsAppNotifier.IsConfigured ? UI.Green : UI.Muted;
-            wzLink.ActiveLinkColor = UI.Text;
-            wzLink.VisitedLinkColor = WhatsAppNotifier.IsConfigured ? UI.Green : UI.Muted;
-            wzLink.LinkBehavior = LinkBehavior.HoverUnderline;
-            wzLink.LinkClicked += delegate
-            {
-                WhatsAppNotifier.ShowSetup(this);
-                wzLink.Text = WhatsAppNotifier.IsConfigured ? "🔔 WhatsApp ON" : "🔔 WhatsApp";
-                wzLink.LinkColor = WhatsAppNotifier.IsConfigured ? UI.Green : UI.Muted;
-                wzLink.VisitedLinkColor = WhatsAppNotifier.IsConfigured ? UI.Green : UI.Muted;
-            };
-            statusBar.Controls.Add(wzLink);
-
             themeLink = new LinkLabel();
             themeLink.Font = UI.F(9f, false);
             themeLink.AutoSize = true;
@@ -2541,8 +2519,6 @@ namespace EpicSwitcher
             int cy = statusBar.Height / 2;
             openFolder.Location = new Point(statusBar.Width - openFolder.PreferredWidth - UI.S(28), cy - openFolder.PreferredHeight / 2);
             themeLink.Location = new Point(openFolder.Left - UI.S(24) - themeLink.PreferredWidth, cy - themeLink.PreferredHeight / 2);
-            if (wzLink != null)
-                wzLink.Location = new Point(themeLink.Left - UI.S(24) - wzLink.PreferredWidth, cy - wzLink.PreferredHeight / 2);
         }
 
         void PaintStatus(object sender, PaintEventArgs e)
