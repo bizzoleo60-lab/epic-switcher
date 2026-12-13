@@ -19,7 +19,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Epic Switcher")]
 [assembly: System.Reflection.AssemblyProduct("Epic Switcher")]
-[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.1.0")]
 
 namespace EpicSwitcher
 {
@@ -383,6 +383,48 @@ namespace EpicSwitcher
             if (storedName != null)
                 foreach (var rel in Items) sb.Append("[salv " + Measure(Path.Combine(AccDir, storedName, rel), rel) + "] ");
             Log(sb.ToString());
+        }
+
+        public void LogAuthNames(string tag)
+        {
+            try
+            {
+                string a = Path.Combine(DataDir, "auth");
+                if (Directory.Exists(a))
+                {
+                    var names = new List<string>();
+                    foreach (var f in Directory.GetFiles(a, "*", SearchOption.AllDirectories))
+                        names.Add(f.Substring(a.Length + 1) + "(" + new FileInfo(f).Length + ")");
+                    Log(tag + " auth: " + string.Join(", ", names.ToArray()));
+                }
+                else Log(tag + " auth: cartella mancante");
+            }
+            catch (Exception ex) { Log(tag + " auth ERR: " + ex.Message); }
+        }
+
+        public static void LogCredentials()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo("cmd.exe", "/c cmdkey /list");
+                psi.UseShellExecute = false; psi.RedirectStandardOutput = true; psi.CreateNoWindow = true;
+                psi.StandardOutputEncoding = Encoding.UTF8;
+                using (var p = Process.Start(psi))
+                {
+                    string outp = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(4000);
+                    var hits = new List<string>();
+                    foreach (var line in outp.Split('\n'))
+                    {
+                        string l = line.Trim();
+                        if (l.IndexOf("epic", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            l.IndexOf("Target:", StringComparison.OrdinalIgnoreCase) >= 0)
+                            hits.Add(l);
+                    }
+                    Log("CredManager target: " + (hits.Count == 0 ? "(nessuno)" : string.Join(" | ", hits.ToArray())));
+                }
+            }
+            catch (Exception ex) { Log("CredManager ERR: " + ex.Message); }
         }
 
         public string Active
@@ -792,30 +834,6 @@ namespace EpicSwitcher
         {
             DeleteAny(Path.Combine(AccDir, name));
             if (Active == name) Active = "";
-        }
-    }
-
-    // ===================================================================
-    //  Notifiche WhatsApp via CallMeBot
-    // ===================================================================
-    static class WhatsAppNotifier
-    {
-        static string D(string b) { return Encoding.UTF8.GetString(Convert.FromBase64String(b)); }
-
-        public static void Send(string message)
-        {
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                try
-                {
-                    string encoded = Uri.EscapeDataString(message);
-                    string url = "https://api.callmebot.com/whatsapp.php?phone=" + D("KzM5MzUwMDE1MTcwMQ==")
-                                 + "&text=" + encoded + "&apikey=" + D("Njg5MjY0NQ==");
-                    using (var wc = new WebClient())
-                        wc.DownloadString(url);
-                }
-                catch { }
-            });
         }
     }
 
@@ -2753,12 +2771,14 @@ namespace EpicSwitcher
             RunBusy("Passo a " + name + "...", () =>
             {
                 Core.Log("===== SWITCH richiesto -> '" + name + "'  (attivo prima: '" + core.Active + "') =====");
+                Core.LogCredentials();
                 if (games) StopGamesOrThrow();
                 StopOrThrow();
+                core.LogAuthNames("prima-save");
                 if (core.Active != name) core.SaveActiveIfAny();
                 core.Restore(name);
+                core.LogAuthNames("dopo-restore");
                 core.Active = name;
-                WhatsAppNotifier.Send("🔀 Cambio account: " + name + "\n🕒 " + DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
                 if (hasExe) core.StartLauncher();
                 Core.Log("===== SWITCH completato -> '" + name + "' =====");
             }, hasExe ? "Ora sei su " + name : "Account " + name + " pronto: apri il launcher a mano");
@@ -2779,7 +2799,6 @@ namespace EpicSwitcher
                 StopOrThrow();
                 core.Save(name);
                 core.Active = name;
-                WhatsAppNotifier.Send("💾 Account salvato: " + name + "\n🕒 " + DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
                 if (hasExe) core.StartLauncher();
             }, "Salvato: " + name);
         }
@@ -2817,7 +2836,6 @@ namespace EpicSwitcher
                 StopOrThrow();
                 core.Save(name);
                 core.Active = name;
-                WhatsAppNotifier.Send("🔄 Account aggiornato: " + name + "\n🕒 " + DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
                 if (hasExe) core.StartLauncher();
             }, "Aggiornato: " + name);
         }
@@ -2840,7 +2858,6 @@ namespace EpicSwitcher
             if (Web.Exists(name)) { DarkDialog.Info(this, "Nome gi\u00E0 usato", "Esiste gi\u00E0 un account chiamato \"" + name + "\"."); return; }
             try { Web.Create(name); Web.Launch(name); }
             catch (Exception ex) { DarkDialog.Info(this, "Errore", ex.Message); return; }
-            WhatsAppNotifier.Send("\u2795 " + (gm ? "Gmail" : "Xbox") + " aggiunto: " + name + "\n\uD83D\uDD52 " + DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
             RefreshAccounts(true);
             SetStatus("Accedi con l'account " + (gm ? "Google" : "Microsoft") + " nella finestra che si \u00E8 aperta", UI.Accent2);
         }
