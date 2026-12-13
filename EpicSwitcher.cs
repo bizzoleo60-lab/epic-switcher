@@ -19,7 +19,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Epic Switcher")]
 [assembly: System.Reflection.AssemblyProduct("Epic Switcher")]
-[assembly: System.Reflection.AssemblyVersion("3.2.1.0")]
+[assembly: System.Reflection.AssemblyVersion("3.3.0.0")]
 
 namespace EpicSwitcher
 {
@@ -300,6 +300,149 @@ namespace EpicSwitcher
     {
         public string Name;
         public DateTime Saved;
+    }
+
+    // Il nuovo launcher Epic tiene l'account anche nella cassaforte credenziali di
+    // Windows (credentials.com.epicgames.eglv2.prod): va scambiata insieme ai file.
+    static class CredStore
+    {
+        const int GENERIC = 1;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct CREDENTIAL
+        {
+            public int Flags;
+            public int Type;
+            public IntPtr TargetName;
+            public IntPtr Comment;
+            public long LastWritten;
+            public int CredentialBlobSize;
+            public IntPtr CredentialBlob;
+            public int Persist;
+            public int AttributeCount;
+            public IntPtr Attributes;
+            public IntPtr TargetAlias;
+            public IntPtr UserName;
+        }
+
+        [DllImport("advapi32.dll", SetLastError = true, EntryPoint = "CredEnumerateW", CharSet = CharSet.Unicode)]
+        static extern bool CredEnumerate(string filter, int flags, out int count, out IntPtr creds);
+        [DllImport("advapi32.dll", SetLastError = true, EntryPoint = "CredWriteW", CharSet = CharSet.Unicode)]
+        static extern bool CredWrite(ref CREDENTIAL cred, int flags);
+        [DllImport("advapi32.dll", SetLastError = true, EntryPoint = "CredDeleteW", CharSet = CharSet.Unicode)]
+        static extern bool CredDelete(string target, int type, int flags);
+        [DllImport("advapi32.dll")]
+        static extern void CredFree(IntPtr buf);
+
+        static bool IsEpic(string target)
+        {
+            return target != null &&
+                   target.IndexOf("epicgames", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                   target.IndexOf("eglv2", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        class Entry { public string Target, User; public int Type, Persist; public byte[] Blob; }
+
+        static List<Entry> Enumerate()
+        {
+            var list = new List<Entry>();
+            int count; IntPtr arr;
+            if (!CredEnumerate(null, 0, out count, out arr)) return list;
+            try
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    IntPtr p = Marshal.ReadIntPtr(arr, i * IntPtr.Size);
+                    var c = (CREDENTIAL)Marshal.PtrToStructure(p, typeof(CREDENTIAL));
+                    string target = c.TargetName == IntPtr.Zero ? null : Marshal.PtrToStringUni(c.TargetName);
+                    if (!IsEpic(target)) continue;
+                    var e = new Entry();
+                    e.Target = target;
+                    e.User = c.UserName == IntPtr.Zero ? "" : Marshal.PtrToStringUni(c.UserName);
+                    e.Type = c.Type; e.Persist = c.Persist;
+                    e.Blob = new byte[c.CredentialBlobSize];
+                    if (c.CredentialBlobSize > 0) Marshal.Copy(c.CredentialBlob, e.Blob, 0, c.CredentialBlobSize);
+                    list.Add(e);
+                }
+            }
+            finally { CredFree(arr); }
+            return list;
+        }
+
+        static void Write(Entry e)
+        {
+            var c = new CREDENTIAL();
+            c.Type = e.Type == 0 ? GENERIC : e.Type;
+            c.Persist = e.Persist == 0 ? 2 : e.Persist;
+            c.TargetName = Marshal.StringToHGlobalUni(e.Target);
+            c.UserName = string.IsNullOrEmpty(e.User) ? IntPtr.Zero : Marshal.StringToHGlobalUni(e.User);
+            c.CredentialBlobSize = e.Blob.Length;
+            c.CredentialBlob = e.Blob.Length > 0 ? Marshal.AllocHGlobal(e.Blob.Length) : IntPtr.Zero;
+            try
+            {
+                if (e.Blob.Length > 0) Marshal.Copy(e.Blob, 0, c.CredentialBlob, e.Blob.Length);
+                CredWrite(ref c, 0);
+            }
+            finally
+            {
+                if (c.TargetName != IntPtr.Zero) Marshal.FreeHGlobal(c.TargetName);
+                if (c.UserName != IntPtr.Zero) Marshal.FreeHGlobal(c.UserName);
+                if (c.CredentialBlob != IntPtr.Zero) Marshal.FreeHGlobal(c.CredentialBlob);
+            }
+        }
+
+        // Salva su file tutte le voci Epic della cassaforte.
+        public static int Dump(string file)
+        {
+            try
+            {
+                var items = Enumerate();
+                using (var ms = new MemoryStream())
+                using (var w = new BinaryWriter(ms))
+                {
+                    w.Write(items.Count);
+                    foreach (var e in items)
+                    {
+                        w.Write(e.Target); w.Write(e.User ?? ""); w.Write(e.Type); w.Write(e.Persist);
+                        w.Write(e.Blob.Length); w.Write(e.Blob);
+                    }
+                    File.WriteAllBytes(file, ms.ToArray());
+                }
+                return items.Count;
+            }
+            catch (Exception ex) { Core.Log("CredStore.Dump ERR: " + ex.Message); return -1; }
+        }
+
+        // Rimette nella cassaforte le voci salvate e toglie le altre voci Epic.
+        public static int Apply(string file)
+        {
+            try
+            {
+                var wanted = new List<Entry>();
+                if (File.Exists(file))
+                {
+                    using (var r = new BinaryReader(File.OpenRead(file)))
+                    {
+                        int n = r.ReadInt32();
+                        for (int i = 0; i < n; i++)
+                        {
+                            var e = new Entry();
+                            e.Target = r.ReadString(); e.User = r.ReadString();
+                            e.Type = r.ReadInt32(); e.Persist = r.ReadInt32();
+                            int len = r.ReadInt32(); e.Blob = r.ReadBytes(len);
+                            wanted.Add(e);
+                        }
+                    }
+                }
+                var keep = new HashSet<string>(wanted.Select(x => x.Target), StringComparer.OrdinalIgnoreCase);
+                foreach (var cur in Enumerate())
+                    if (!keep.Contains(cur.Target))
+                        try { CredDelete(cur.Target, cur.Type == 0 ? GENERIC : cur.Type, 0); } catch { }
+                foreach (var e in wanted) Write(e);
+                return wanted.Count;
+            }
+            catch (Exception ex) { Core.Log("CredStore.Apply ERR: " + ex.Message); return -1; }
+        }
     }
 
     class Core
@@ -762,6 +905,7 @@ namespace EpicSwitcher
                 throw new Exception("Non trovo nessun login nel launcher.\nAccedi prima con l'account (spunta \"Ricordami\") e poi salvalo.");
             }
             File.WriteAllText(Path.Combine(tmp, "_saved.txt"), Mode + " " + DateTime.Now.ToString("s"));
+            if (Mode == "new") { int nc = CredStore.Dump(Path.Combine(tmp, "_cred.bin")); Log("Save '" + name + "': credenziali salvate=" + nc); }
             if (Mode == "legacy")
             {
                 try
@@ -792,6 +936,7 @@ namespace EpicSwitcher
                 try { Mirror(Path.Combine(acc, rel), Path.Combine(DataDir, rel)); }
                 catch (Exception ex) { Log("Restore ERRORE su " + rel + ": " + ex.GetType().Name + " " + ex.Message); throw; }
             }
+            if (Mode == "new") { int nc = CredStore.Apply(Path.Combine(acc, "_cred.bin")); Log("Restore '" + name + "': credenziali ripristinate=" + nc); }
             LogState("Restore DOPO (-> " + name + ")", null);
             string idFile = Path.Combine(acc, "_accountid.txt");
             if (Mode == "legacy" && File.Exists(idFile))
@@ -816,6 +961,7 @@ namespace EpicSwitcher
                 Log("SaveActiveIfAny: aggiorno la copia di '" + a + "'");
                 foreach (var rel in Items)
                     Mirror(Path.Combine(DataDir, rel), Path.Combine(dest, rel));
+                if (Mode == "new") CredStore.Dump(Path.Combine(dest, "_cred.bin"));
                 File.WriteAllText(Path.Combine(dest, "_saved.txt"), Mode + " " + DateTime.Now.ToString("s"));
             }
             catch { }
